@@ -25,7 +25,6 @@ class WhatsAppExtractor:
         self.hasher = hasher
 
         self.output_dir = self.session.get_evidence_path() / "whatsapp"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def extract_all(self) -> Dict:
         results = {

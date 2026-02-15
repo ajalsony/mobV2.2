@@ -21,7 +21,6 @@ class CalendarExtractor:
         self.session = session
         self.hasher = hasher
         self.output_dir = self.session.get_session_path() / "calendar"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def extract_all(self) -> Dict:
         """Extract all calendar events"""
@@ -47,6 +46,9 @@ class CalendarExtractor:
             
             # Generate statistics
             results["statistics"] = self._generate_statistics(events)
+            
+            # Create output directory
+            self.output_dir.mkdir(parents=True, exist_ok=True)
             
             # Save to JSON
             output_file = self.output_dir / "calendar_events.json"

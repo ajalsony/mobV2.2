@@ -29,7 +29,6 @@ class HiddenArtifactsExtractor:
         self.hasher = hasher
 
         self.output_dir = self.session.get_session_path() / "hidden_artifacts"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
 
     # --------------------------------------------------
     # Public API

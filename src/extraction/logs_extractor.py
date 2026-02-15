@@ -22,15 +22,15 @@ class LogsExtractor:
         self.session = session
         self.hasher = hasher
         self.output_dir = self.session.get_session_path() / "logs"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
         
         # Create subdirectories
         self.logcat_dir = self.output_dir / "logcat"
         self.dumpsys_dir = self.output_dir / "dumpsys"
         self.app_logs_dir = self.output_dir / "app_logs"
         
-        for dir in [self.logcat_dir, self.dumpsys_dir, self.app_logs_dir]:
-            dir.mkdir(parents=True, exist_ok=True)
+        self.logcat_dir = self.output_dir / "logcat"
+        self.dumpsys_dir = self.output_dir / "dumpsys"
+        self.app_logs_dir = self.output_dir / "app_logs"
 
     def extract_all(self) -> Dict:
         """Extract all available logs"""
@@ -100,6 +100,9 @@ class LogsExtractor:
                 ], timeout=60)
                 
                 if code == 0 and stdout.strip():
+                    # Create directory
+                    self.logcat_dir.mkdir(parents=True, exist_ok=True)
+                    
                     # Save log file
                     log_file = self.logcat_dir / f"logcat_{log_type}.txt"
                     
@@ -191,6 +194,9 @@ class LogsExtractor:
             ], timeout=30)
             
             if code == 0 and stdout.strip():
+                # Create directory
+                self.dumpsys_dir.mkdir(parents=True, exist_ok=True)
+                
                 # Save service dump
                 safe_name = service.replace("/", "_").replace(".", "_")
                 dump_file = self.dumpsys_dir / f"dumpsys_{safe_name}.txt"
@@ -255,6 +261,9 @@ class LogsExtractor:
                 ], timeout=15)
                 
                 if code == 0 and stdout.strip():
+                    # Create directory
+                    self.app_logs_dir.mkdir(parents=True, exist_ok=True)
+                    
                     safe_name = package.replace(".", "_")
                     app_file = self.app_logs_dir / f"app_{safe_name}.txt"
                     
@@ -346,6 +355,9 @@ class LogsExtractor:
 
     def _save_index(self, results: Dict):
         """Save master index of all logs"""
+        # Ensure output dir exists (in case nothing else was extracted)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        
         index_file = self.output_dir / "logs_index.json"
         
         with index_file.open("w", encoding="utf-8") as f:

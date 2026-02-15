@@ -21,7 +21,6 @@ class ContactsExtractor:
         self.session = session
         self.hasher = hasher
         self.output_dir = self.session.get_session_path() / "contacts"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def extract_all(self) -> Dict:
         """Extract all contact information"""
@@ -38,6 +37,9 @@ class ContactsExtractor:
             contacts = self._extract_contacts()
             results["contacts"] = contacts
             results["total_contacts"] = len(contacts)
+            
+            # Create output directory
+            self.output_dir.mkdir(parents=True, exist_ok=True)
             
             # Save to JSON
             output_file = self.output_dir / "contacts.json"

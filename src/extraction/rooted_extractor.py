@@ -23,7 +23,6 @@ class RootedExtractor:
         self.session = session
         self.hasher = hasher
         self.output_dir = self.session.get_session_path() / "rooted_extraction"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
         self.use_su_binary = True  # Default to true, updated in extract_all
         self.progress_callback = None
         
@@ -189,6 +188,9 @@ class RootedExtractor:
         if not results["is_rooted"]:
             results["errors"].append("Root access required but not available")
             return results
+        
+        # Create output directory
+        self.output_dir.mkdir(parents=True, exist_ok=True)
 
         # Determine if we need 'su' or if we are already root (adb root)
         stdout, _, _ = self.adb.run_command(['shell', 'id'])

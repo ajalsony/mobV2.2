@@ -20,7 +20,6 @@ class SystemInfoExtractor:
         self.session = session
         self.hasher = hasher
         self.output_dir = self.session.get_session_path() / "system_info"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def extract_all(self) -> Dict:
         """Extract all system information"""
@@ -43,7 +42,11 @@ class SystemInfoExtractor:
             results["network_info"] = self._extract_network_info()
             results["battery_info"] = self._extract_battery_info()
             results["storage_info"] = self._extract_storage_info()
+            results["storage_info"] = self._extract_storage_info()
             results["settings"] = self._extract_settings()
+            
+            # Create output directory
+            self.output_dir.mkdir(parents=True, exist_ok=True)
             
             # Save to JSON
             output_file = self.output_dir / "system_info.json"

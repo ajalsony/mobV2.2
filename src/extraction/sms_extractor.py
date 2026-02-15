@@ -30,7 +30,6 @@ class SMSExtractor:
         self.session = session
         self.hasher = hasher
         self.output_dir = self.session.get_session_path() / "sms"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def extract_all(self) -> Dict:
         """Extract all SMS messages"""
@@ -59,6 +58,9 @@ class SMSExtractor:
                 results["messages"] = messages
                 results["total_messages"] = len(messages)
                 results["statistics"] = self._generate_statistics(messages)
+                
+                # Create output directory
+                self.output_dir.mkdir(parents=True, exist_ok=True)
                 
                 # Save to JSON
                 output_file = self.output_dir / "sms_messages.json"

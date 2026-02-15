@@ -31,7 +31,6 @@ class CallLogsExtractor:
         self.session = session
         self.hasher = hasher
         self.output_dir = self.session.get_session_path() / "call_logs"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def extract_all(self) -> Dict:
         """Extract all call logs"""
@@ -52,6 +51,9 @@ class CallLogsExtractor:
             
             # Generate statistics
             results["statistics"] = self._generate_statistics(call_logs)
+            
+            # Create output directory
+            self.output_dir.mkdir(parents=True, exist_ok=True)
             
             # Save to JSON
             output_file = self.output_dir / "call_logs.json"

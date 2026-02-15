@@ -25,11 +25,9 @@ class AppsExtractor:
         self.session = session
         self.hasher = hasher
         self.output_dir = self.session.get_session_path() / "applications"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
         
         # APK storage
         self.apk_dir = self.output_dir / "apk_files"
-        self.apk_dir.mkdir(parents=True, exist_ok=True)
 
     def extract_all(self, extract_apks: bool = False) -> Dict:
         """Extract all application information"""
@@ -67,6 +65,9 @@ class AppsExtractor:
             # Extract APKs if requested
             if extract_apks:
                 self._extract_apks(apps)
+            
+            # Create output directory
+            self.output_dir.mkdir(parents=True, exist_ok=True)
             
             # Save to JSON
             output_file = self.output_dir / "applications.json"
@@ -278,6 +279,11 @@ class AppsExtractor:
 
     def _extract_apks(self, apps: List[Dict]):
         """Extract APK files from device"""
+        if not apps:
+            return
+            
+        self.apk_dir.mkdir(parents=True, exist_ok=True)
+        
         for app in apps:
             try:
                 package_name = app["package_name"]
