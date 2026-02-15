@@ -25,6 +25,7 @@ class RootedExtractor:
         self.output_dir = self.session.get_session_path() / "rooted_extraction"
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.use_su_binary = True  # Default to true, updated in extract_all
+        self.progress_callback = None
         
         # Critical data locations
         self.PROTECTED_PATHS = {
@@ -56,6 +57,18 @@ class RootedExtractor:
             
             # Downloads
             "downloads_db": "/data/data/com.android.providers.downloads/databases/downloads.db",
+            
+            # Bluetooth
+            "bluetooth_keys": "/data/misc/bluedroid/",
+            
+            # Location
+            "location_data": "/data/system/location/",
+            
+            # Lock Screen (Hash)
+            "lock_screen": "/data/system/gatekeeper.password.key",
+            
+            # Keystore
+            "keystore": "/data/misc/keystore/"
         }
         
         # App-specific databases
@@ -97,7 +110,20 @@ class RootedExtractor:
                 "databases": [
                     "app_chrome/Default/History",
                     "app_chrome/Default/Cookies",
-                    "app_chrome/Default/Login Data"
+                    "app_chrome/Default/Login Data",
+                    "app_chrome/Default/Top Sites",
+                    "app_chrome/Default/Web Data",
+                    "app_chrome/Default/Bookmarks"
+                ]
+            },
+            
+            "firefox": {
+                "package": "org.mozilla.firefox",
+                "databases": [
+                    "files/mozilla/*.default/places.sqlite",
+                    "files/mozilla/*.default/cookies.sqlite",
+                    "files/mozilla/*.default/formhistory.sqlite",
+                    "files/mozilla/*.default/permissions.sqlite"
                 ]
             },
             
@@ -127,7 +153,14 @@ class RootedExtractor:
             }
         }
 
-    def extract_all(self) -> Dict:
+    def _log(self, message: str):
+        """Log message via callback or print"""
+        if self.progress_callback:
+            self.progress_callback(message)
+        else:
+            print(message)
+
+    def extract_all(self, progress_callback=None) -> Dict:
         """
         Extract all protected data (requires root).
         """
@@ -148,6 +181,11 @@ class RootedExtractor:
 
         results["is_rooted"] = self.adb.is_rooted()
         
+        if progress_callback:
+            self.progress_callback = progress_callback
+        
+        results["is_rooted"] = self.adb.is_rooted()
+        
         if not results["is_rooted"]:
             results["errors"].append("Root access required but not available")
             return results
@@ -156,24 +194,36 @@ class RootedExtractor:
         stdout, _, _ = self.adb.run_command(['shell', 'id'])
         self.use_su_binary = 'uid=0' not in stdout
         if not self.use_su_binary:
-            print("[*] Running as root (adbd)")
+            self._log("[*] Running as root (adbd)")
         else:
-            print("[*] Running with su binary")
+            self._log("[*] Running with su binary")
         
         try:
             # 1. Extract system protected data
-            print("[*] Extracting system protected data...")
+            self._log("[*] Extracting system protected data...")
             results["system_data"] = self._extract_system_data()
             
             # 2. Extract app databases
-            print("[*] Extracting app databases...")
+            self._log("[*] Extracting app databases...")
             results["app_databases"] = self._extract_app_databases()
             
             # 3. Extract Wi-Fi passwords
-            print("[*] Extracting Wi-Fi credentials...")
+            self._log("[*] Extracting Wi-Fi credentials...")
             results["wifi_credentials"] = self._extract_wifi_passwords()
             
-            # 4. Generate reports
+            # 4. Extract Bluetooth Keys
+            self._log("[*] Extracting Bluetooth Pairing Keys...")
+            results["bluetooth_keys"] = self._extract_generic_directory("bluetooth_keys")
+            
+            # 5. Extract Location Data
+            self._log("[*] Extracting Location Data...")
+            results["location_data"] = self._extract_generic_directory("location_data")
+            
+            # 6. Extract Lock Screen Meta
+            self._log("[*] Extracting Lock Screen Metadata...")
+            results["lock_screen"] = self._extract_lockscreen_info()
+
+            # 7. Generate reports
             self._create_report(results)
             
             results["success"] = True
@@ -258,10 +308,82 @@ class RootedExtractor:
                 # Cleanup temp
                 self._run_as_root(f'rm -rf {temp_path}')
                 
+                self._log(f"  ✓ Processed {name} ({remote_path})")
+                
             except Exception as e:
+                self._log(f"  ! Error processing {name}: {str(e)}")
                 system_data["errors"].append(f"{name}: {str(e)}")
         
         return system_data
+
+    def _extract_generic_directory(self, path_key: str) -> Dict:
+        """Extract a generic directory defined in PROTECTED_PATHS"""
+        result = {"extracted": [], "errors": []}
+        remote_path = self.PROTECTED_PATHS.get(path_key)
+        
+        if not remote_path:
+            return result
+
+        try:
+            stdout, _, code = self._run_as_root(f'test -e {remote_path} && echo "exists"')
+            if "exists" not in stdout:
+                return result
+
+            local_dir = self.output_dir / "system" / path_key
+            local_dir.mkdir(parents=True, exist_ok=True)
+            
+            temp_path = f"/sdcard/forensic_temp_{path_key}"
+            
+            self._run_as_root(f'cp -r {remote_path} {temp_path}')
+            self._run_as_root(f'chmod -R 777 {temp_path}')
+            self.adb.pull_file(temp_path, str(local_dir))
+            
+            result["extracted"].append({
+                "name": path_key,
+                "remote_path": remote_path,
+                "local_path": str(local_dir),
+                "type": "directory"
+            })
+            
+            self._run_as_root(f'rm -rf {temp_path}')
+            
+            self._log(f"  ✓ Extracted directory: {path_key}")
+            
+        except Exception as e:
+            self._log(f"  ! Error extracting {path_key}: {str(e)}")
+            result["errors"].append(f"{path_key}: {str(e)}")
+            
+        return result
+
+    def _extract_lockscreen_info(self) -> Dict:
+        """Extract metadata about lock screen (hash existence)"""
+        result = {"found": False, "type": "Unknown", "error": None}
+        try:
+            remote_path = self.PROTECTED_PATHS["lock_screen"]
+            stdout, _, code = self._run_as_root(f'ls -l {remote_path}')
+            
+            if code == 0 and "No such file" not in stdout:
+                result["found"] = True
+                result["info"] = stdout.strip()
+                
+                # Try to pull if possible (usually restricted even for root on modern Android without specific handling)
+                # But we'll try standard pull via temp
+                local_file = self.output_dir / "system" / "gatekeeper.password.key"
+                local_file.parent.mkdir(parents=True, exist_ok=True)
+                
+                temp_path = f"/sdcard/gatekeeper_temp"
+                self._run_as_root(f'cp {remote_path} {temp_path}')
+                self._run_as_root(f'chmod 777 {temp_path}')
+                self.adb.pull_file(temp_path, str(local_file))
+                self._run_as_root(f'rm {temp_path}')
+                
+                if local_file.exists():
+                     result["local_path"] = str(local_file)
+
+        except Exception as e:
+            result["error"] = str(e)
+            
+        return result
 
     def _extract_app_databases(self) -> Dict:
         """Extract databases from specific apps"""
@@ -283,11 +405,15 @@ class RootedExtractor:
                     continue  # App not installed
                 
                 print(f"  → Extracting {app_name} databases...")
+                self._log(f"  → Extracting {app_name} databases...")
                 
                 # Create local directory
                 local_app_dir = self.output_dir / "apps" / app_name
                 local_app_dir.mkdir(parents=True, exist_ok=True)
                 
+                # Also extract shared_prefs and cache
+                self._extract_app_extras(package, app_name, local_app_dir, app_data)
+
                 extracted_count = 0
                 
                 for db_name in app_info["databases"]:
@@ -350,12 +476,42 @@ class RootedExtractor:
                             app_data["errors"].append(f"{app_name}/{db_file}: {str(e)}")
                 
                 if extracted_count > 0:
-                    print(f"      ✓ Extracted {extracted_count} database(s)")
+                    self._log(f"      ✓ Extracted {extracted_count} database(s) for {app_name}")
                 
             except Exception as e:
+                self._log(f"      ! Error extracting {app_name}: {str(e)}")
                 app_data["errors"].append(f"{app_name}: {str(e)}")
         
         return app_data
+
+    def _extract_app_extras(self, package, app_name, local_app_dir, app_data):
+        """Extract shared_prefs and cache for an app"""
+        extras = [
+            ("shared_prefs", f"/data/data/{package}/shared_prefs/"),
+            ("cache", f"/data/data/{package}/cache/")
+        ]
+        
+        for name, path in extras:
+            try:
+                stdout, _, code = self._run_as_root(f'test -e {path} && echo "exists"')
+                if "exists" in stdout:
+                    temp_path = f"/sdcard/forensic_{app_name}_{name}"
+                    local_target = local_app_dir / name
+                    local_target.mkdir(exist_ok=True)
+                    
+                    self._run_as_root(f'cp -r {path} {temp_path}')
+                    self._run_as_root(f'chmod -R 777 {temp_path}')
+                    self.adb.pull_file(temp_path, str(local_target))
+                    self._run_as_root(f'rm -rf {temp_path}')
+                    
+                    app_data["extracted"].append({
+                        "app": app_name,
+                        "type": name,
+                        "remote_path": path,
+                        "local_path": str(local_target)
+                    })
+            except Exception:
+                pass # Fail silently for extras
 
     def _extract_wifi_passwords(self) -> Dict:
         """Extract Wi-Fi SSID and passwords"""
@@ -386,6 +542,7 @@ class RootedExtractor:
                     json.dump(wifi_data, f, indent=2)
                 
                 print(f"      ✓ Extracted {len(wifi_data['networks'])} Wi-Fi network(s)")
+                self._log(f"      ✓ Extracted {len(wifi_data['networks'])} Wi-Fi network(s)")
             
         except Exception as e:
             wifi_data["errors"].append(str(e))

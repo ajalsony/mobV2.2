@@ -102,7 +102,9 @@ class ExtractionOrchestrator:
                 extractor = self.extractors[extractor_key]
                 
                 # Call extract_all with appropriate parameters
-                if params:
+                if extractor_key == 'rooted':
+                     extraction_result = extractor.extract_all(progress_callback=self.progress)
+                elif params:
                     extraction_result = extractor.extract_all(**params)
                 else:
                     extraction_result = extractor.extract_all()
@@ -169,7 +171,9 @@ class ExtractionOrchestrator:
                 self.progress(f"\n[*] Extracting {extractor_key}...")
                 
                 extractor = self.extractors[extractor_key]
-                if kwargs:
+                if extractor_key == 'rooted':
+                     extraction_result = extractor.extract_all(progress_callback=self.progress)
+                elif kwargs:
                     extraction_result = extractor.extract_all(**kwargs)
                 else:
                     extraction_result = extractor.extract_all()

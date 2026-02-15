@@ -52,7 +52,6 @@ class ForensicApp(ctk.CTk):
         # Extraction Frame (Bottom - functionality disabled until device connected)
         self.extraction_frame = ExtractionFrame(self.main_area, self.run_extraction)
         self.extraction_frame.grid(row=1, column=0, padx=20, pady=0, sticky="nsew")
-        self.extraction_frame.btn_start.configure(state="disabled")
 
     def on_device_selected(self, device_id):
         print(f"Device selected: {device_id}")
@@ -67,7 +66,8 @@ class ForensicApp(ctk.CTk):
         self.orchestrator = ExtractionOrchestrator(self.adb, self.hasher, self.session_manager)
         
         # Enable Extraction Control
-        self.extraction_frame.btn_start.configure(state="normal")
+        is_rooted = self.adb.is_rooted()
+        self.extraction_frame.update_status(is_rooted)
         self.extraction_frame.log(f"Connected to {info.get('model')} ({device_id})")
         self.extraction_frame.log(f"Session ID: {session_id}")
 
