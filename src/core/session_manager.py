@@ -7,7 +7,6 @@ from typing import Dict, List, Optional
 class SessionManager:
     """
     Manages forensic acquisition sessions.
-    Each session represents a single forensic operation on a device.
     """
 
     def __init__(self, base_dir: str = "data/extracted"):
@@ -19,14 +18,9 @@ class SessionManager:
         self.metadata: Dict = {}
         self.evidence_log: List[Dict] = []
 
-    # --------------------------------------------------
-    # Session lifecycle
-    # --------------------------------------------------
+    # ---------------- Session lifecycle ----------------
 
     def create_session(self, device_info: Dict) -> str:
-        """
-        Create a new forensic session.
-        """
         timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
         self.session_id = f"session_{timestamp}"
         self.session_path = self.base_dir / self.session_id
@@ -43,19 +37,14 @@ class SessionManager:
         return self.session_id
 
     def close_session(self) -> None:
-        """
-        Finalize the session and lock metadata.
-        """
         if not self.session_path:
-            raise RuntimeError("No active session to close")
+            raise RuntimeError("No active session")
 
         self.metadata["status"] = "CLOSED"
         self.metadata["closed_at"] = datetime.utcnow().isoformat() + "Z"
         self._save_metadata()
 
-    # --------------------------------------------------
-    # Evidence handling
-    # --------------------------------------------------
+    # ---------------- Evidence handling ----------------
 
     def register_evidence(
         self,
@@ -64,11 +53,8 @@ class SessionManager:
         sha256: str,
         size: int
     ) -> None:
-        """
-        Register an extracted evidence file.
-        """
         if not self.session_path:
-            raise RuntimeError("No active session")
+            raise RuntimeError("Session not initialized")
 
         record = {
             "source_path": source_path,
@@ -81,9 +67,7 @@ class SessionManager:
         self.evidence_log.append(record)
         self._save_evidence_log()
 
-    # --------------------------------------------------
-    # Paths
-    # --------------------------------------------------
+    # ---------------- Paths ----------------
 
     def get_session_path(self) -> Path:
         if not self.session_path:
@@ -95,42 +79,12 @@ class SessionManager:
         path.mkdir(exist_ok=True)
         return path
 
-    # --------------------------------------------------
-    # Persistence
-    # --------------------------------------------------
+    # ---------------- Persistence ----------------
 
     def _save_metadata(self) -> None:
-        meta_file = self.session_path / "session_metadata.json"
-        with meta_file.open("w") as f:
+        with (self.session_path / "session_metadata.json").open("w") as f:
             json.dump(self.metadata, f, indent=4)
 
     def _save_evidence_log(self) -> None:
-        log_file = self.session_path / "evidence_log.json"
-        with log_file.open("w") as f:
+        with (self.session_path / "evidence_log.json").open("w") as f:
             json.dump(self.evidence_log, f, indent=4)
-
-    # --------------------------------------------------
-    # Read-only helpers
-    # --------------------------------------------------
-
-    def load_existing_session(self, session_id: str) -> None:
-        """
-        Load an existing session (read-only or resume).
-        """
-        session_path = self.base_dir / session_id
-        if not session_path.exists():
-            raise FileNotFoundError("Session not found")
-
-        self.session_id = session_id
-        self.session_path = session_path
-
-        with (session_path / "session_metadata.json").open() as f:
-            self.metadata = json.load(f)
-
-        log_file = session_path / "evidence_log.json"
-        if log_file.exists():
-            with log_file.open() as f:
-                self.evidence_log = json.load(f)
-        else:
-            self.evidence_log = []
-
