@@ -22,6 +22,7 @@ from extraction.calendar_extractor import CalendarExtractor
 from extraction.whatsapp_extractor import WhatsAppExtractor
 from extraction.file_extractor import FileExtractor
 from extraction.hidden_artifacts_extractor import HiddenArtifactsExtractor
+from extraction.rooted_extractor import RootedExtractor
 
 
 class ExtractionOrchestrator:
@@ -52,7 +53,8 @@ class ExtractionOrchestrator:
             "apps": AppsExtractor(adb, session, hasher),
             "whatsapp": WhatsAppExtractor(adb, session, hasher),
             "files": FileExtractor(adb, hasher, session, progress_callback),
-            "hidden_artifacts": HiddenArtifactsExtractor(adb, session, hasher)
+            "hidden_artifacts": HiddenArtifactsExtractor(adb, session, hasher),
+            "rooted": RootedExtractor(adb, session, hasher)
         }
 
     def extract_all(self, extract_apks: bool = False) -> Dict:
@@ -87,6 +89,7 @@ class ExtractionOrchestrator:
             ("calendar", "Calendar Events", {}),
             ("apps", "Installed Applications", {"extract_apks": extract_apks}),
             ("whatsapp", "WhatsApp Data", {}),
+            ("rooted", "Rooted Data (System/Apps)", {}),
             ("hidden_artifacts", "Hidden Artifacts", {}),
             ("files", "Media Files", {})
         ]

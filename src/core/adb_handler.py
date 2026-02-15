@@ -127,8 +127,31 @@ class ADBHandler:
     
     def is_rooted(self) -> bool:
 
+        # Check if adbd is already running as root
+        stdout, _, code = self.run_command(['shell', 'id'])
+        if code == 0 and 'uid=0' in stdout:
+            return True
+            
+        # Check if we can use su
         stdout, _, returncode = self.run_command(['shell', 'su', '-c', 'id'])
         return returncode == 0 and 'uid=0' in stdout
+    
+    def switch_to_root(self) -> bool:
+        """Attempt to restart adbd as root"""
+        if self.is_rooted():
+            return True
+            
+        subprocess.run([self.adb_path, '-s', self.current_device, 'root'], 
+                      capture_output=True, timeout=10)
+        
+        # Give it a moment to restart
+        import time
+        time.sleep(2)
+        
+        # Reconnect logic might be needed if it disconnects, but usually 'root' creates a new connection automatically
+        # or we just wait.
+        
+        return self.is_rooted()
     
     def restart_adb_server(self):
 
