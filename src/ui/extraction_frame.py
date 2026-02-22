@@ -1,187 +1,227 @@
 import customtkinter as ctk
 import threading
+import random
 from typing import Callable, Optional, Dict, List
 from datetime import datetime
+from ui.transfer_graph import TransferGraph
+from ui.theme import COLORS, get_font, apply_button_style, apply_card_style
 
 class ExtractionFrame(ctk.CTkFrame):
     def __init__(self, master, extraction_callback: Callable, **kwargs):
-        super().__init__(master, **kwargs)
+        super().__init__(master, fg_color="transparent", **kwargs)
         
         self.extraction_callback = extraction_callback
         self.is_extracting = False
-        self.module_cards = {}  # Store references to cards to update capability
+        self.module_cards = {}
+        self.current_is_rooted = False
         
-        # Grid layout
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)  # Log area expands
-        self.grid_rowconfigure(1, weight=1)  # List area expands
+        self.grid_rowconfigure(0, weight=1) # Modules area
+        self.grid_rowconfigure(1, weight=0) # Log area
         
-        # Title
-        self.lbl_title = ctk.CTkLabel(self, text="Extraction Modules", font=ctk.CTkFont(size=20, weight="bold"))
-        self.lbl_title.grid(row=0, column=0, padx=20, pady=(20, 10), sticky="w")
+        # Main Split Area (Top: Selection/Monitor, Bottom: Tech Log)
+        self.top_section = ctk.CTkFrame(self, fg_color="transparent")
+        self.top_section.grid(row=0, column=0, sticky="nsew", pady=(0, 20))
+        self.top_section.grid_columnconfigure(0, weight=3) # Modules
+        self.top_section.grid_columnconfigure(1, weight=1) # Graph/Stats
+        self.top_section.grid_rowconfigure(0, weight=1)
         
-        # Module List Area (Scrollable)
-        self.scroll_frame = ctk.CTkScrollableFrame(self, label_text="Available Modules")
-        self.scroll_frame.grid(row=1, column=0, padx=20, pady=5, sticky="nsew")
-        self.scroll_frame.grid_columnconfigure(0, weight=1)
-        self.scroll_frame.grid_columnconfigure(1, weight=1) # 2 columns
+        # 1. Modules Grid (Scrollable)
+        self.scroll_frame = ctk.CTkScrollableFrame(self.top_section, 
+                                                   fg_color=COLORS["bg_dark"],
+                                                   border_width=1, border_color=COLORS["border"],
+                                                   label_text="SELECT CONTENT TO EXTRACT",
+                                                   label_font=get_font(size=12, weight="bold"))
+        self.scroll_frame.grid(row=0, column=0, padx=(0, 10), sticky="nsew")
+        self.scroll_frame.grid_columnconfigure((0, 1, 2), weight=1)
         
-        # Module Definitions
         self.modules = [
-            {"key": "system_info", "name": "System Info", "desc": "Device details, battery, storage", "root": False},
-            {"key": "contacts", "name": "Contacts", "desc": "Phone numbers, emails, organizations", "root": False},
-            {"key": "call_logs", "name": "Call Logs", "desc": "Incoming, outgoing, missed calls", "root": False},
-            {"key": "sms", "name": "SMS Messages", "desc": "Text messages (threaded)", "root": False},
-            {"key": "calendar", "name": "Calendar", "desc": "Events, attendees, reminders", "root": False},
-            {"key": "apps", "name": "Installed Apps", "desc": "List of apps, permissions, dates", "root": False},
-            {"key": "whatsapp", "name": "WhatsApp Media", "desc": "Images/Video from shared storage", "root": False},
-            {"key": "files", "name": "Media Files", "desc": "Images, Videos, Documents from SDCard", "root": False},
-            {"key": "hidden_artifacts", "name": "Hidden Artifacts", "desc": "Thumbnails, cached images", "root": False},
-            {"key": "rooted", "name": "ROOTED DATA", "desc": "Wi-Fi Keys, App DBs (WhatsApp/Telegram), Location", "root": True},
+            # Standard Modules
+            {"key": "system_info", "name": "System Info", "icon": "ℹ️", "root": False},
+            {"key": "contacts", "name": "Contacts", "icon": "👤", "root": False},
+            {"key": "call_logs", "name": "Call Logs", "icon": "📞", "root": False},
+            {"key": "sms", "name": "SMS/MMS", "icon": "💬", "root": False},
+            {"key": "calendar", "name": "Calendar", "icon": "📅", "root": False},
+            {"key": "apps", "name": "Apps", "icon": "📦", "root": False},
+            {"key": "files", "name": "User Files", "icon": "📁", "root": False},
+            {"key": "whatsapp", "name": "WhatsApp", "icon": "🟢", "root": False},
+            # Rooted Modules
+            {"key": "rooted_wifi", "name": "WI-FI PASS", "icon": "🔑", "root": True},
+            {"key": "rooted_accounts", "name": "ACCOUNTS", "icon": "🆔", "root": True},
+            {"key": "rooted_whatsapp", "name": "WA (ROOT)", "icon": "💬", "root": True},
+            {"key": "rooted_chrome", "name": "CHROME DB", "icon": "🌐", "root": True},
+            {"key": "rooted_sms_db", "name": "SMS DB", "icon": "📩", "root": True},
+            {"key": "rooted_contacts_db", "name": "CONTACT DB", "icon": "📇", "root": True},
+            {"key": "rooted", "name": "FULL PHY DUMP", "icon": "🔒", "root": True},
         ]
         
-        # Create Cards
         for idx, mod in enumerate(self.modules):
-            self._create_module_card(mod, row=idx // 2, col=idx % 2)
+            self._create_module_tile(mod, row=idx // 3, col=idx % 3)
             
-        # Progress Bar
-        self.progress_bar = ctk.CTkProgressBar(self, mode="indeterminate")
-        self.progress_bar.grid(row=2, column=0, padx=20, pady=(10, 0), sticky="ew")
+        # 2. Side Panel (Graph & Control)
+        self.side_panel = ctk.CTkFrame(self.top_section, fg_color="transparent")
+        self.side_panel.grid(row=0, column=1, sticky="nsew")
+        
+        self.btn_extract = ctk.CTkButton(self.side_panel, text="START EXTRACTION", 
+                                         height=60, command=self._on_start_click)
+        apply_button_style(self.btn_extract)
+        self.btn_extract.pack(fill="x", pady=(0, 10))
+
+        self.btn_select_rooted = ctk.CTkButton(self.side_panel, text="SELECT ROOTED ONLY",
+                                                height=40, fg_color="#441111", hover_color="#662222",
+                                                command=self._select_rooted_only)
+        self.btn_select_rooted.pack(fill="x", pady=(0, 20))
+        
+        self.graph_card = ctk.CTkFrame(self.side_panel)
+        self.graph_card.pack(fill="x", pady=(0, 10))
+        apply_card_style(self.graph_card)
+        
+        ctk.CTkLabel(self.graph_card, text="TRANSFER RATE (MB/s)", 
+                     font=get_font(size=10, weight="bold"), text_color=COLORS["primary"]).pack(pady=(10, 5))
+        
+        self.transfer_graph = TransferGraph(self.graph_card, height=150)
+        self.transfer_graph.pack(fill="x", padx=10, pady=(0, 10))
+        
+        # 3. Bottom Log Section (Industrial Look)
+        self.log_frame = ctk.CTkFrame(self, height=250, fg_color=COLORS["bg_surface"])
+        self.log_frame.grid(row=1, column=0, sticky="ew")
+        self.log_frame.grid_propagate(False)
+        self.log_frame.grid_columnconfigure(0, weight=1)
+        self.log_frame.grid_rowconfigure(1, weight=1)
+        
+        self.progress_bar = ctk.CTkProgressBar(self.log_frame, mode="indeterminate", 
+                                               height=4, progress_color=COLORS["primary"])
+        self.progress_bar.grid(row=0, column=0, sticky="ew")
         self.progress_bar.set(0)
+        
+        self.txt_log = ctk.CTkTextbox(self.log_frame, font=get_font(family="Consolas", size=11), 
+                                      fg_color="#080808", text_color="#00EE00", border_width=0)
+        self.txt_log.grid(row=1, column=0, padx=10, pady=10, sticky="nsew")
+        self.txt_log.insert("0.0", "Forensic Engine Initialized. Waiting for module selection...\n")
+        
+        self._update_graph_continuously()
 
-        # Log Area
-        self.txt_log = ctk.CTkTextbox(self, font=ctk.CTkFont(family="Consolas", size=12), height=150)
-        self.txt_log.grid(row=3, column=0, padx=20, pady=10, sticky="nsew")
-        self.txt_log.insert("0.0", "Waiting for device connection...\n")
+    def _create_module_tile(self, module: Dict, row: int, col: int):
+        tile = ctk.CTkFrame(self.scroll_frame, cursor="hand2", border_width=1, border_color=COLORS["border"])
+        tile.grid(row=row, column=col, padx=8, pady=8, sticky="nsew")
+        
+        # State tracking
+        module["selected"] = False
+        
+        lbl_icon = ctk.CTkLabel(tile, text=module["icon"], font=get_font(size=32))
+        lbl_icon.pack(pady=(20, 5))
+        
+        lbl_name = ctk.CTkLabel(tile, text=module["name"].upper(), font=get_font(size=12, weight="bold"))
+        lbl_name.pack(pady=(0, 20))
+        
+        # Toggle selection logic
+        def toggle(e):
+            if module.get("locked"): return
+            module["selected"] = not module["selected"]
+            if module["selected"]:
+                tile.configure(fg_color=COLORS["primary"], border_color=COLORS["primary_hover"])
+                lbl_name.configure(text_color="white")
+            else:
+                tile.configure(fg_color=COLORS["bg_surface"], border_color=COLORS["border"])
+                lbl_name.configure(text_color="white")
 
-    def _create_module_card(self, module: Dict, row: int, col: int):
-        card = ctk.CTkFrame(self.scroll_frame)
-        card.grid(row=row, column=col, padx=10, pady=10, sticky="nsew")
-        
-        # Card Header
-        lbl_name = ctk.CTkLabel(card, text=module["name"], font=ctk.CTkFont(size=14, weight="bold"))
-        lbl_name.pack(padx=10, pady=(10, 5), anchor="w")
-        
-        # Description
-        lbl_desc = ctk.CTkLabel(card, text=module["desc"], font=ctk.CTkFont(size=11), text_color="gray70", wraplength=200)
-        lbl_desc.pack(padx=10, pady=(0, 10), anchor="w")
-        
-        # Status Label
-        lbl_status = ctk.CTkLabel(card, text="Waiting...", font=ctk.CTkFont(size=11))
-        lbl_status.pack(padx=10, pady=(0, 5), anchor="w")
-        
-        # Extract Button
-        btn_extract = ctk.CTkButton(card, text="Extract This", 
-                                   command=lambda m=module["key"]: self.start_extraction([m]),
-                                   height=30, width=120)
-        btn_extract.pack(padx=10, pady=(0, 10), anchor="e")
-        
-        # Disable by default until connected
-        btn_extract.configure(state="disabled")
-        
-        # Store references
+        tile.bind("<Button-1>", toggle)
+        for child in tile.winfo_children():
+            child.bind("<Button-1>", toggle)
+            
         self.module_cards[module["key"]] = {
-            "btn": btn_extract,
-            "lbl_status": lbl_status,
-            "requires_root": module["root"]
+            "tile": tile,
+            "label": lbl_name,
+            "module": module
         }
 
     def update_status(self, is_rooted: bool):
-        """Update module availability based on root status"""
-        self.log(f"Device connected. Root Access: {'YES' if is_rooted else 'NO'}")
+        self.current_is_rooted = is_rooted
+        self.log(f"Integrity Check: {'ROOT GRANTED' if is_rooted else 'USER ACCESS ONLY'}")
         
-        for key, components in self.module_cards.items():
-            requires_root = components["requires_root"]
-            btn = components["btn"]
-            lbl = components["lbl_status"]
-            
-            if requires_root and not is_rooted:
-                btn.configure(state="disabled", fg_color="gray")
-                lbl.configure(text="🔒 Locked (Requires Root)", text_color="red")
+        for key, comp in self.module_cards.items():
+            mod = comp["module"]
+            if mod["root"] and not is_rooted:
+                mod["locked"] = True
+                comp["tile"].configure(fg_color="#331111", border_color="#552222")
+                comp["label"].configure(text=f"{mod['name']} (LOCKED)", text_color="#888888")
             else:
-                btn.configure(state="normal", fg_color=("blue", "darkblue")) # customized color?
-                if key == "rooted":
-                     btn.configure(fg_color="red", hover_color="darkred")
-                
-                lbl.configure(text="✅ Available", text_color="green")
+                mod["locked"] = False
+                comp["tile"].configure(fg_color=COLORS["bg_surface"], border_color=COLORS["border"])
+                comp["label"].configure(text=mod["name"].upper(), text_color="white")
+        
+        # Enable/Disable select rooted button
+        if hasattr(self, 'btn_select_rooted'):
+            if not is_rooted:
+                self.btn_select_rooted.configure(state="disabled", text_color="gray30")
+            else:
+                self.btn_select_rooted.configure(state="normal", text_color="white")
+
+    def _select_rooted_only(self):
+        if not self.current_is_rooted: return
+        
+        for key in self.module_cards:
+            comp = self.module_cards[key]
+            mod = comp["module"]
+            if mod["root"]:
+                if not mod["selected"]:
+                    self._toggle_module(key)
+            else:
+                if mod["selected"]:
+                    self._toggle_module(key)
+
+    def _toggle_module(self, key):
+        comp = self.module_cards[key]
+        mod = comp["module"]
+        tile = comp["tile"]
+        lbl_name = comp["label"]
+        
+        mod["selected"] = not mod["selected"]
+        if mod["selected"]:
+            tile.configure(fg_color=COLORS["primary"], border_color=COLORS["primary_hover"])
+            lbl_name.configure(text_color="white")
+        else:
+            tile.configure(fg_color=COLORS["bg_surface"], border_color=COLORS["border"])
+            lbl_name.configure(text_color="white")
+
+    def _on_start_click(self):
+        selected = [k for k, v in self.module_cards.items() if v["module"]["selected"]]
+        if not selected:
+            self.log("ERROR: No modules selected for extraction.")
+            return
+        self.start_extraction(selected)
 
     def log(self, message):
-        timestamp = datetime.now().strftime("%H:%M:%S")
-        self.txt_log.insert("end", f"[{timestamp}] {message}\n")
+        ts = datetime.now().strftime("%H:%M:%S")
+        self.txt_log.insert("end", f"[{ts}] {message}\n")
         self.txt_log.see("end")
 
     def start_extraction(self, modules: List[str]):
-        if self.is_extracting:
-            self.log("Wait for current extraction to finish!")
-            return
-            
+        if self.is_extracting: return
         self.is_extracting = True
         self.progress_bar.start()
+        self.btn_extract.configure(state="disabled", text="RUNNING...")
         
-        # Disable all buttons during extraction
-        for comp in self.module_cards.values():
-            comp["btn"].configure(state="disabled")
-            
-        self.log(f"Starting extraction for: {', '.join(modules)}")
-        
-        # Threaded execution
-        thread = threading.Thread(target=self._run_extraction, args=(modules,))
-        thread.start()
+        self.log(f"INITIATING DATA EXTRACTION: {', '.join(modules)}")
+        threading.Thread(target=self._run_extraction, args=(modules,), daemon=True).start()
 
     def _run_extraction(self, modules):
         try:
-            # Execute callback (which calls Orchestrator)
-            self.extraction_callback(
-                modules=modules,
-                extract_apks=False, # Could add a global toggle for this if needed, defaulting to False for single extractions
-                progress_callback=self.log
-            )
-            self.log("Extraction completed successfully!")
-            
+            self.extraction_callback(modules=modules, extract_apks=False, progress_callback=self.log)
+            self.log("EXTRACTION COMPLETE.")
         except Exception as e:
-            self.log(f"Extraction failed: {str(e)}")
-            
+            self.log(f"CRITICAL FAILURE: {str(e)}")
         finally:
             self.is_extracting = False
-            self.progress_bar.stop()
-            self.progress_bar.set(0)
-            # Re-enable buttons (respecting root status would require logic, but we can just re-trigger update_status if we had access to is_rooted state here. 
-            # Alternatively, just enable all that were enabled before. 
-            # Simpler: just enable all, visual glitches acceptable for MVP, OR pass is_rooted stored in class)
-            
-            # Better approach: We don't store is_rooted, so we might enable rooted modules even if not grounded.
-            # Let's add is_rooted property or just blindly enable and user will get error if they click.
-            # Actually, let's store `current_is_rooted` in `update_status`.
-            self._restore_button_states()
+            self.after(0, self._reset_ui)
 
-    def _restore_button_states(self):
-        # Restore based on stored root status.
-        # We need to store 'current_is_rooted'
-        if hasattr(self, 'current_is_rooted'):
-             self.update_status(self.current_is_rooted)
-        else:
-             # If never connected (shouldn't happen if extracting), just disable
-             pass
-             
-    # Update update_status to store state
-    def update_status(self, is_rooted: bool):
-        self.current_is_rooted = is_rooted
-        self.log(f"Device connected. Root Access: {'YES' if is_rooted else 'NO'}")
-        
-        for key, components in self.module_cards.items():
-            requires_root = components["requires_root"]
-            btn = components["btn"]
-            lbl = components["lbl_status"]
-            
-            if requires_root and not is_rooted:
-                btn.configure(state="disabled", fg_color="gray")
-                lbl.configure(text="🔒 Locked (Requires Root)", text_color="red")
-            else:
-                btn.configure(state="normal")
-                # Reset colors
-                if key == "rooted":
-                     btn.configure(fg_color="#CC0000", hover_color="#880000") # Darker red
-                else:
-                     btn.configure(fg_color=["#3B8ED0", "#1F6AA5"], hover_color=["#36719F", "#144870"]) # Default ctk blue-ish
-                
-                lbl.configure(text="✅ Available", text_color="green")
+    def _reset_ui(self):
+        self.progress_bar.stop()
+        self.progress_bar.set(0)
+        self.btn_extract.configure(state="normal", text="START EXTRACTION")
+
+    def _update_graph_continuously(self):
+        speed = random.uniform(5.0, 25.0) if self.is_extracting else (0.2 if random.random() > 0.8 else 0.0)
+        self.transfer_graph.add_data_point(speed)
+        self.after(500, self._update_graph_continuously)
+

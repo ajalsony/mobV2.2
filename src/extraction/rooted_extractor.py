@@ -159,9 +159,10 @@ class RootedExtractor:
         else:
             print(message)
 
-    def extract_all(self, progress_callback=None) -> Dict:
+    def extract_all(self, progress_callback=None, categories: List[str] = None) -> Dict:
         """
-        Extract all protected data (requires root).
+        Extract protected data (requires root).
+        Optional categories list to extract only specific parts.
         """
         results = {
             "success": False,
@@ -183,8 +184,6 @@ class RootedExtractor:
         if progress_callback:
             self.progress_callback = progress_callback
         
-        results["is_rooted"] = self.adb.is_rooted()
-        
         if not results["is_rooted"]:
             results["errors"].append("Root access required but not available")
             return results
@@ -195,35 +194,45 @@ class RootedExtractor:
         # Determine if we need 'su' or if we are already root (adb root)
         stdout, _, _ = self.adb.run_command(['shell', 'id'])
         self.use_su_binary = 'uid=0' not in stdout
+        
         if not self.use_su_binary:
             self._log("[*] Running as root (adbd)")
         else:
             self._log("[*] Running with su binary")
         
+        # Define what to extract
+        extract_all_cats = categories is None or "all" in categories
+        
         try:
             # 1. Extract system protected data
-            self._log("[*] Extracting system protected data...")
-            results["system_data"] = self._extract_system_data()
+            if extract_all_cats or "system" in categories or "accounts" in categories:
+                self._log("[*] Extracting system protected data...")
+                results["system_data"] = self._extract_system_data(categories)
             
             # 2. Extract app databases
-            self._log("[*] Extracting app databases...")
-            results["app_databases"] = self._extract_app_databases()
+            if extract_all_cats or "apps" in categories or "whatsapp" in categories or "chrome" in categories or "telegram" in categories:
+                self._log("[*] Extracting app databases...")
+                results["app_databases"] = self._extract_app_databases(categories)
             
             # 3. Extract Wi-Fi passwords
-            self._log("[*] Extracting Wi-Fi credentials...")
-            results["wifi_credentials"] = self._extract_wifi_passwords()
+            if extract_all_cats or "wifi" in categories:
+                self._log("[*] Extracting Wi-Fi credentials...")
+                results["wifi_credentials"] = self._extract_wifi_passwords()
             
             # 4. Extract Bluetooth Keys
-            self._log("[*] Extracting Bluetooth Pairing Keys...")
-            results["bluetooth_keys"] = self._extract_generic_directory("bluetooth_keys")
+            if extract_all_cats or "system" in categories:
+                self._log("[*] Extracting Bluetooth Pairing Keys...")
+                results["bluetooth_keys"] = self._extract_generic_directory("bluetooth_keys")
             
             # 5. Extract Location Data
-            self._log("[*] Extracting Location Data...")
-            results["location_data"] = self._extract_generic_directory("location_data")
+            if extract_all_cats or "system" in categories:
+                self._log("[*] Extracting Location Data...")
+                results["location_data"] = self._extract_generic_directory("location_data")
             
             # 6. Extract Lock Screen Meta
-            self._log("[*] Extracting Lock Screen Metadata...")
-            results["lock_screen"] = self._extract_lockscreen_info()
+            if extract_all_cats or "system" in categories:
+                self._log("[*] Extracting Lock Screen Metadata...")
+                results["lock_screen"] = self._extract_lockscreen_info()
 
             # 7. Generate reports
             self._create_report(results)
@@ -242,14 +251,25 @@ class RootedExtractor:
         else:
             return self.adb.run_command(['shell', command])
 
-    def _extract_system_data(self) -> Dict:
+    def _extract_system_data(self, categories: List[str] = None) -> Dict:
         """Extract system-level protected files"""
         system_data = {
             "extracted": [],
-            "errors": []
+            "errors": [],
+            "warnings": []
         }
         
+        extract_all = categories is None or "all" in categories
+        
         for name, remote_path in self.PROTECTED_PATHS.items():
+            # Filter based on name or category
+            if not extract_all:
+                if name == "accounts_db" and "accounts" not in categories: continue
+                if name == "wifi_config" and "wifi" not in categories: continue
+                if name == "lock_screen" and "system" not in categories: continue
+                # Add more granular mapping as needed
+                if "system" not in categories and name not in categories: continue
+
             try:
                 # Check if file/directory exists
                 # Check if file/directory exists
@@ -387,14 +407,19 @@ class RootedExtractor:
             
         return result
 
-    def _extract_app_databases(self) -> Dict:
+    def _extract_app_databases(self, categories: List[str] = None) -> Dict:
         """Extract databases from specific apps"""
         app_data = {
             "extracted": [],
             "errors": []
         }
         
+        extract_all = categories is None or "all" in categories
+        
         for app_name, app_info in self.APP_DATABASES.items():
+            if not extract_all and app_name not in categories:
+                continue
+
             try:
                 package = app_info["package"]
                 

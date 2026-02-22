@@ -163,20 +163,22 @@ class ExtractionOrchestrator:
         }
         
         for extractor_key in extractors:
-            if extractor_key not in self.extractors:
-                self.progress(f"[!] Unknown extractor: {extractor_key}")
-                continue
-            
             try:
                 self.progress(f"\n[*] Extracting {extractor_key}...")
                 
-                extractor = self.extractors[extractor_key]
-                if extractor_key == 'rooted':
-                     extraction_result = extractor.extract_all(progress_callback=self.progress)
-                elif kwargs:
-                    extraction_result = extractor.extract_all(**kwargs)
+                if extractor_key.startswith("rooted"):
+                    extractor = self.extractors["rooted"]
+                    cat = ["all"] if extractor_key == "rooted" else [extractor_key.replace("rooted_", "")]
+                    extraction_result = extractor.extract_all(progress_callback=self.progress, categories=cat)
+                elif extractor_key in self.extractors:
+                    extractor = self.extractors[extractor_key]
+                    if kwargs:
+                        extraction_result = extractor.extract_all(**kwargs)
+                    else:
+                        extraction_result = extractor.extract_all()
                 else:
-                    extraction_result = extractor.extract_all()
+                    self.progress(f"[!] Unknown extractor: {extractor_key}")
+                    continue
                 
                 results["extractions"][extractor_key] = extraction_result
                 

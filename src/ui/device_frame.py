@@ -1,63 +1,92 @@
 import customtkinter as ctk
 from typing import Callable, Optional
 from core.adb_handler import ADBHandler
+from ui.theme import COLORS, get_font, apply_button_style, apply_card_style
 
 class DeviceFrame(ctk.CTkFrame):
     def __init__(self, master, adb_handler: ADBHandler, on_device_selected: Callable[[str], None], **kwargs):
-        super().__init__(master, **kwargs)
+        super().__init__(master, fg_color="transparent", **kwargs)
         
         self.adb = adb_handler
         self.on_device_selected = on_device_selected
         
-        # Grid layout
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1) # Status area expands
+        self.grid_rowconfigure(0, weight=1)
         
-        # Title
-        self.label_title = ctk.CTkLabel(self, text="Device Selection", font=ctk.CTkFont(size=20, weight="bold"))
-        self.label_title.grid(row=0, column=0, padx=20, pady=(20, 10), sticky="w")
+        # Central Discovery Card
+        self.main_card = ctk.CTkFrame(self)
+        self.main_card.grid(row=0, column=0, padx=100, pady=50, sticky="nsew")
+        apply_card_style(self.main_card)
+        self.main_card.grid_columnconfigure(0, weight=1)
         
-        # Device List Area
-        self.frame_list = ctk.CTkFrame(self)
-        self.frame_list.grid(row=1, column=0, padx=20, pady=10, sticky="ew")
-        self.frame_list.grid_columnconfigure(0, weight=1)
+        # Icon and Message
+        self.icon_label = ctk.CTkLabel(self.main_card, text="🔍", font=get_font(size=64))
+        self.icon_label.pack(pady=(40, 10))
         
-        self.combo_devices = ctk.CTkComboBox(self.frame_list, values=[], command=self._on_combo_change)
-        self.combo_devices.grid(row=0, column=0, padx=(10, 5), pady=10, sticky="ew")
+        self.title_label = ctk.CTkLabel(self.main_card, text="CONNECT TARGET DEVICE", 
+                                        font=get_font(size=20, weight="bold"))
+        self.title_label.pack(pady=5)
         
-        self.btn_refresh = ctk.CTkButton(self.frame_list, text="Refresh", width=80, command=self.refresh_devices)
-        self.btn_refresh.grid(row=0, column=1, padx=(5, 10), pady=10)
+        self.info_label = ctk.CTkLabel(self.main_card, 
+                                       text="Ensure USB Debugging is enabled on the device.\nConnect the device via high-quality data cable.",
+                                       font=get_font(size=12), text_color=COLORS["text_dim"])
+        self.info_label.pack(pady=(0, 30))
         
-        self.btn_connect = ctk.CTkButton(self.frame_list, text="Connect", width=80, command=self.connect_device, fg_color="green")
-        self.btn_connect.grid(row=0, column=2, padx=(0, 10), pady=10)
+        # Selection Area
+        self.selection_frame = ctk.CTkFrame(self.main_card, fg_color="transparent")
+        self.selection_frame.pack(padx=50, pady=20, fill="x")
         
-        # Status Area
-        self.frame_status = ctk.CTkFrame(self)
-        self.frame_status.grid(row=2, column=0, padx=20, pady=10, sticky="nsew")
-        self.frame_status.grid_columnconfigure(1, weight=1)
+        self.combo_devices = ctk.CTkComboBox(self.selection_frame, values=[], 
+                                             height=45, font=get_font(size=14),
+                                             fg_color=COLORS["bg_dark"], border_color=COLORS["border"],
+                                             button_color=COLORS["primary"], button_hover_color=COLORS["primary_hover"])
+        self.combo_devices.pack(side="left", padx=(0, 10), fill="x", expand=True)
         
-        # Status Labels
-        self.lbl_model = self._create_status_row(0, "Model:")
-        self.lbl_android = self._create_status_row(1, "Android Version:")
-        self.lbl_sdk = self._create_status_row(2, "SDK Version:")
-        self.lbl_serial = self._create_status_row(3, "Serial:")
-        self.lbl_root = self._create_status_row(4, "Root Status:")
+        self.btn_refresh = ctk.CTkButton(self.selection_frame, text="RERUN DISCOVERY", width=160, height=45,
+                                         command=self.refresh_devices, fg_color=COLORS["border"],
+                                         text_color=COLORS["text_main"], hover_color=COLORS["bg_dark"])
+        self.btn_refresh.pack(side="left", padx=5)
         
+        self.btn_connect = ctk.CTkButton(self.selection_frame, text="CONTINUE", width=160, height=45,
+                                         command=self.connect_device)
+        apply_button_style(self.btn_connect)
+        self.btn_connect.pack(side="left", padx=5)
+        
+        # Info Grid (Hidden until device selected)
+        self.info_container = ctk.CTkFrame(self.main_card, fg_color="transparent")
+        self.info_container.pack(padx=50, pady=(20, 40), fill="both", expand=True)
+        
+        self.stats = {}
+        fields = [
+            ("model", "MODEL", 0, 0),
+            ("android", "OS VERSION", 0, 1),
+            ("serial", "SERIAL", 1, 0),
+            ("root", "ROOT STATUS", 1, 1)
+        ]
+        
+        for key, label, r, c in fields:
+            self._create_stat_card(self.info_container, key, label, r, c)
+            
         self.refresh_devices()
 
-    def _create_status_row(self, row, label_text):
-        lbl_key = ctk.CTkLabel(self.frame_status, text=label_text, font=ctk.CTkFont(weight="bold"))
-        lbl_key.grid(row=row, column=0, padx=10, pady=5, sticky="w")
+    def _create_stat_card(self, master, key, label, row, col):
+        card = ctk.CTkFrame(master, fg_color=COLORS["bg_dark"], corner_radius=4, border_width=1, border_color=COLORS["border"])
+        card.grid(row=row, column=col, padx=5, pady=5, sticky="nsew")
+        master.grid_columnconfigure(col, weight=1)
         
-        lbl_val = ctk.CTkLabel(self.frame_status, text="-")
-        lbl_val.grid(row=row, column=1, padx=10, pady=5, sticky="w")
-        return lbl_val
+        lbl_title = ctk.CTkLabel(card, text=label, font=get_font(size=10, weight="bold"), text_color=COLORS["primary"])
+        lbl_title.pack(padx=15, pady=(10, 0), anchor="w")
+        
+        lbl_val = ctk.CTkLabel(card, text="-", font=get_font(size=14, family="Consolas"))
+        lbl_val.pack(padx=15, pady=(0, 15), anchor="w")
+        
+        self.stats[key] = lbl_val
 
     def refresh_devices(self):
         try:
             devices = self.adb.get_devices()
             if not devices:
-                self.combo_devices.set("No devices found")
+                self.combo_devices.set("No devices detected")
                 self.combo_devices.configure(values=[])
                 self.btn_connect.configure(state="disabled")
                 return
@@ -66,50 +95,34 @@ class DeviceFrame(ctk.CTkFrame):
             self.combo_devices.configure(values=device_list)
             self.combo_devices.set(device_list[0])
             self.btn_connect.configure(state="normal")
-            
-        except Exception as e:
-            self.combo_devices.set("Error scanning devices")
-            print(f"Error refreshing devices: {e}")
-
-    def _on_combo_change(self, choice):
-        # Reset status when selection changes until connected
-        self._reset_status()
-
-    def _reset_status(self):
-        self.lbl_model.configure(text="-")
-        self.lbl_android.configure(text="-")
-        self.lbl_sdk.configure(text="-")
-        self.lbl_serial.configure(text="-")
-        self.lbl_root.configure(text="-", text_color=("black", "white"))
+        except Exception:
+            self.combo_devices.set("Discovery Error")
 
     def connect_device(self):
         selection = self.combo_devices.get()
-        if not selection or selection == "No devices found":
+        if not selection or "detected" in selection:
             return
             
-        # Extract ID from "Model (ID)"
         try:
             device_id = selection.split("(")[-1].strip(")")
             self.adb.select_device(device_id)
-            
-            # Get Info
             info = self.adb.get_device_info()
             is_rooted = self.adb.is_rooted()
             
-            self.lbl_model.configure(text=info.get('model', 'Unknown'))
-            self.lbl_android.configure(text=info.get('android_version', 'Unknown'))
-            self.lbl_sdk.configure(text=info.get('sdk_version', 'Unknown'))
-            self.lbl_serial.configure(text=device_id)
+            self.stats["model"].configure(text=info.get('model', 'Unknown'))
+            self.stats["android"].configure(text=f"Android {info.get('android_version', '?')}")
+            self.stats["serial"].configure(text=device_id)
             
             if is_rooted:
-                self.lbl_root.configure(text="ROOTED", text_color="green")
+                self.stats["root"].configure(text="ROOTED / FULL ACCESS", text_color=COLORS["success"])
             else:
-                self.lbl_root.configure(text="NOT ROOTED", text_color="orange")
+                self.stats["root"].configure(text="UNROOTED / LIMITED", text_color=COLORS["warning"])
                 
             if self.on_device_selected:
-                self.on_device_selected(device_id)
-                
+                # Add a small delay for visual feedback
+                self.after(1000, lambda: self.on_device_selected(device_id))
         except Exception as e:
-            print(f"Connection error: {e}")
-            self.lbl_model.configure(text="Connection Failed")
+            self.stats["model"].configure(text="Connection Error", text_color=COLORS["error"])
+
+
 
